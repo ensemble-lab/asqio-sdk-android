@@ -1,23 +1,22 @@
 package io.asqio.sdk.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuBoxScope
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -25,6 +24,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,6 +35,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -161,7 +169,6 @@ internal fun NewTicketScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TopicDropdown(
     topics: List<Pair<String, String>>,
@@ -170,60 +177,60 @@ private fun TopicDropdown(
     enabled: Boolean,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    val selectedName = remember(selectedId, topics) {
-        topics.firstOrNull { it.first == selectedId }?.second ?: "選択しない"
+    // 先頭の「選択しない」は id が null
+    val options = remember(topics) { listOf<Pair<String?, String>>(null to "選択しない") + topics }
+    val selectedName = remember(selectedId, options) {
+        (options.firstOrNull { it.first == selectedId } ?: options.first()).second
     }
+    // メニューの幅を入力欄にそろえる (DropdownMenu は既定で中身の幅になる)
+    val density = LocalDensity.current
+    var menuWidth by remember { mutableStateOf(0.dp) }
 
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { if (enabled) expanded = !expanded },
-    ) {
+    // ExposedDropdownMenuBox は experimental API で、material3 の版の間でバイナリ互換がない
+    // (material3 1.4 で関数の置き場所が変わり、MenuAnchorType も改名されたため、1.3 に対して
+    // 作った v0.1.0 は 1.4 のアプリで NoSuchMethodError になった)。この選択欄は安定版の
+    // API だけで組む。
+    Box(modifier = Modifier.onSizeChanged { menuWidth = with(density) { it.width.toDp() } }) {
         OutlinedTextField(
             value = selectedName,
             onValueChange = {},
             readOnly = true,
             label = { Text("トピック") },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            trailingIcon = {
+                Icon(
+                    imageVector = Icons.Filled.ArrowDropDown,
+                    contentDescription = null,
+                    modifier = Modifier.rotate(if (expanded) 180f else 0f),
+                )
+            },
+            // 読み上げは上に重ねた面にまとめる
             modifier = Modifier
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .clearAndSetSemantics {},
             enabled = enabled,
         )
-        TopicDropdownMenu(
-            scope = this,
-            expanded = expanded,
-            topics = topics,
-            onSelect = { selected ->
-                onSelect(selected)
-                expanded = false
-            },
-            onDismiss = { expanded = false },
+        // 読み取り専用の入力欄はタップでフォーカスを取るだけなので、上に重ねた面で開閉を受ける
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clickable(enabled = enabled, role = Role.DropdownList) { expanded = true }
+                .semantics {
+                    contentDescription = "トピック"
+                    stateDescription = selectedName
+                },
         )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TopicDropdownMenu(
-    scope: ExposedDropdownMenuBoxScope,
-    expanded: Boolean,
-    topics: List<Pair<String, String>>,
-    onSelect: (String?) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    with(scope) {
-        ExposedDropdownMenu(
+        DropdownMenu(
             expanded = expanded,
-            onDismissRequest = onDismiss,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.width(menuWidth),
         ) {
-            DropdownMenuItem(
-                text = { Text("選択しない") },
-                onClick = { onSelect(null) },
-            )
-            topics.forEach { (id, name) ->
+            options.forEach { (id, name) ->
                 DropdownMenuItem(
                     text = { Text(name) },
-                    onClick = { onSelect(id) },
+                    onClick = {
+                        onSelect(id)
+                        expanded = false
+                    },
                 )
             }
         }
