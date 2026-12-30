@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVis
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -112,13 +113,15 @@ private fun DraftItem(
     onRemove: () -> Unit,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    val shape = RoundedCornerShape(8.dp)
     Box(modifier = Modifier.size(76.dp)) {
         Box(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .size(64.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant, shape),
             content = content,
         )
         IconButton(

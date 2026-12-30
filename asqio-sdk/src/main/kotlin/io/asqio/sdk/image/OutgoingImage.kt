@@ -47,7 +47,8 @@ internal class OutgoingImage(val data: ByteArray, val thumbnail: ImageBitmap) {
         /** 上限に収まるまで、画質、大きさの順に落とす */
         private fun jpeg(source: ByteArray): ByteArray? {
             for (maxPixelSize in intArrayOf(3_000, 1_500)) {
-                val bitmap = BitmapDecoder.decode(source, maxPixelSize) ?: return null
+                // メモリが足りずに読めないこともあるので、小さいほうでも試す
+                val bitmap = BitmapDecoder.decode(source, maxPixelSize) ?: continue
                 try {
                     for (quality in intArrayOf(90, 70, 50)) {
                         val output = ByteArrayOutputStream()
