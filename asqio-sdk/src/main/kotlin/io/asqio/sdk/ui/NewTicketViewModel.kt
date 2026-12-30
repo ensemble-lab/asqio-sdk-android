@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.asqio.sdk.error.AsqioError
+import io.asqio.sdk.image.ImageDraftHolder
 import io.asqio.sdk.model.DeviceInfo
 import io.asqio.sdk.model.Ticket
 import io.asqio.sdk.model.Topic
@@ -33,6 +34,8 @@ internal class NewTicketViewModel(
 
     private val _state = MutableStateFlow(NewTicketUiState())
     val state: StateFlow<NewTicketUiState> = _state.asStateFlow()
+
+    val imageDraft = ImageDraftHolder(viewModelScope)
 
     init {
         loadTopics()
@@ -69,7 +72,7 @@ internal class NewTicketViewModel(
     suspend fun submit(): Ticket? {
         val current = _state.value
         val trimmedMessage = current.message.trim()
-        if (trimmedMessage.isEmpty()) return null
+        if (!current.canSubmit || imageDraft.state.value.isLoading) return null
 
         _state.update { it.copy(isSubmitting = true, error = null) }
         return try {
@@ -80,12 +83,18 @@ internal class NewTicketViewModel(
                 topicId = current.selectedTopicId,
                 context = context,
                 deviceInfo = deviceInfo,
+                images = imageDraft.state.value.images,
             )
-            _state.update { it.copy(isSubmitting = false) }
+            // この ViewModel は次に新規作成の画面を開いたときも使われるので、送った内容を残さない
+            _state.update { NewTicketUiState(topics = it.topics) }
+            imageDraft.clear()
             ticket
         } catch (e: AsqioError) {
-            _state.update { it.copy(isSubmitting = false, error = e) }
+            _state.update { it.copy(error = e) }
             null
+        } finally {
+            // 送信中に画面を閉じて取りやめたときも、また送れるようにする
+            _state.update { it.copy(isSubmitting = false) }
         }
     }
 

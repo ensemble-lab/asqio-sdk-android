@@ -13,12 +13,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -46,9 +48,15 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.asqio.sdk.image.ImageDraft
+import io.asqio.sdk.image.ImageDraftHolder
+import io.asqio.sdk.image.OutgoingImage
 import io.asqio.sdk.model.DeviceInfo
 import io.asqio.sdk.model.Ticket
 import io.asqio.sdk.service.TicketService
+import io.asqio.sdk.ui.components.ImageDraftErrorDialog
+import io.asqio.sdk.ui.components.ImageDraftStrip
+import io.asqio.sdk.ui.components.rememberImagePicker
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,12 +67,15 @@ internal fun NewTicketScreen(
     context: Map<String, String>?,
     onCreated: (Ticket) -> Unit,
     onBack: () -> Unit,
+    allowsImageAttachments: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: NewTicketViewModel = viewModel(
         factory = NewTicketViewModel.Factory(ticketService, deviceInfo, context),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val draft by viewModel.imageDraft.state.collectAsStateWithLifecycle()
+    val canSubmit = state.canSubmit && !draft.isLoading
     val coroutineScope = rememberCoroutineScope()
 
     Scaffold(
@@ -85,7 +96,7 @@ internal fun NewTicketScreen(
                                 if (ticket != null) onCreated(ticket)
                             }
                         },
-                        enabled = state.canSubmit,
+                        enabled = canSubmit,
                     ) {
                         Text("送信")
                     }
@@ -132,6 +143,10 @@ internal fun NewTicketScreen(
                     enabled = !state.isSubmitting,
                 )
 
+                if (allowsImageAttachments) {
+                    ImageField(draft, viewModel.imageDraft, enabled = !state.isSubmitting)
+                }
+
                 Button(
                     onClick = {
                         coroutineScope.launch {
@@ -139,7 +154,7 @@ internal fun NewTicketScreen(
                             if (ticket != null) onCreated(ticket)
                         }
                     },
-                    enabled = state.canSubmit,
+                    enabled = canSubmit,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(if (state.isSubmitting) "送信中..." else "送信")
@@ -164,7 +179,27 @@ internal fun NewTicketScreen(
                 TextButton(onClick = { viewModel.dismissError() }) { Text("OK") }
             },
             title = { Text("エラー") },
-            text = { Text(error.message ?: "予期しないエラーが発生しました") },
+            text = { Text(error.displayMessage) },
+        )
+    }
+    ImageDraftErrorDialog(draft, viewModel.imageDraft)
+}
+
+@Composable
+private fun ImageField(draft: ImageDraft, holder: ImageDraftHolder, enabled: Boolean) {
+    val pickImages = rememberImagePicker(holder, draft.remainingCount)
+    Column {
+        if (!draft.isEmpty) {
+            ImageDraftStrip(draft, holder, enabled)
+        }
+        TextButton(onClick = pickImages, enabled = enabled && draft.canAdd) {
+            Icon(Icons.Outlined.Image, contentDescription = null)
+            Text("画像を追加", modifier = Modifier.padding(start = 8.dp))
+        }
+        Text(
+            text = "スクリーンショットなどを ${OutgoingImage.MAX_COUNT} 枚まで送れます",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

@@ -1,5 +1,6 @@
 package io.asqio.sdk.service
 
+import io.asqio.sdk.image.OutgoingImage
 import io.asqio.sdk.model.DeviceInfo
 import io.asqio.sdk.model.PaginationMeta
 import io.asqio.sdk.model.Ticket
@@ -49,6 +50,15 @@ public class TicketService internal constructor(
         topicId: String? = null,
         context: Map<String, String>? = null,
         deviceInfo: DeviceInfo,
+    ): Ticket = createTicket(message, title, topicId, context, deviceInfo, images = emptyList())
+
+    internal suspend fun createTicket(
+        message: String,
+        title: String?,
+        topicId: String?,
+        context: Map<String, String>?,
+        deviceInfo: DeviceInfo,
+        images: List<OutgoingImage>,
     ): Ticket {
         return client.request(
             ApiEndpoint.CreateTicket(
@@ -57,6 +67,7 @@ public class TicketService internal constructor(
                 topicId = topicId,
                 context = context,
                 deviceInfo = deviceInfo,
+                images = images,
             ),
             Ticket.serializer(),
         )

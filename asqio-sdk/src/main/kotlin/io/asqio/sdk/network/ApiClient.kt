@@ -5,7 +5,9 @@ import io.asqio.sdk.JwtProvider
 import io.asqio.sdk.error.ApiErrorBody
 import io.asqio.sdk.error.ApiErrorCode
 import io.asqio.sdk.error.AsqioError
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -29,6 +31,7 @@ import kotlin.coroutines.resumeWithException
  *
  * Authorization (JWT) と X-Tenant-Key ヘッダーを毎リクエストで付与し、
  * JSON ボディは kotlinx.serialization でエンコード／デコードします。
+ * 画像を付けるときだけ multipart/form-data で送ります。
  */
 internal class ApiClient(
     private val configuration: AsqioConfiguration,
@@ -42,6 +45,8 @@ internal class ApiClient(
     private val client: OkHttpClient = httpClient ?: OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
+        // 既定の 10 秒では、遅い回線で画像を送りきれない
+        .writeTimeout(60, TimeUnit.SECONDS)
         .build()
 
     suspend fun <T> request(
@@ -50,7 +55,7 @@ internal class ApiClient(
     ): T {
         val response = execute(endpoint)
         response.use { r ->
-            val bodyString = r.body?.string().orEmpty()
+            val bodyString = r.bodyString()
             if (r.isSuccessful) {
                 return try {
                     json.decodeFromString(deserializer, bodyString)
@@ -69,8 +74,7 @@ internal class ApiClient(
         val response = execute(endpoint)
         response.use { r ->
             if (!r.isSuccessful) {
-                val bodyString = r.body?.string().orEmpty()
-                throw parseError(bodyString, r.code)
+                throw parseError(r.bodyString(), r.code)
             }
         }
     }
@@ -102,7 +106,7 @@ internal class ApiClient(
             .header("X-Tenant-Key", tenantKey)
             .header("Accept", "application/json")
 
-        val requestBody: RequestBody? = endpoint.body?.let {
+        val requestBody: RequestBody? = endpoint.multipartBody ?: endpoint.body?.let {
             json.encodeToString(JsonObject.serializer(), it).toJsonBody()
         }
 
@@ -115,6 +119,15 @@ internal class ApiClient(
             }
         }
         return builder.build()
+    }
+
+    /** 本文が長いと、読むときにも通信が起きる。呼び出し元がメインスレッドでも、その外で読む */
+    private suspend fun Response.bodyString(): String = withContext(Dispatchers.IO) {
+        try {
+            body?.string().orEmpty()
+        } catch (e: IOException) {
+            throw AsqioError.NetworkError(e)
+        }
     }
 
     private fun parseError(bodyString: String, statusCode: Int): AsqioError {
@@ -144,7 +157,7 @@ internal class ApiClient(
 }
 
 /** OkHttp Call を coroutine に橋渡し */
-private suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
+internal suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
     enqueue(object : Callback {
         override fun onResponse(call: Call, response: Response) {
             cont.resume(response)

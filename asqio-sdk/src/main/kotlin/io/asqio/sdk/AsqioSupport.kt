@@ -175,11 +175,13 @@ public object AsqioSupport {
      *
      * @param context 新規チケット作成時にチケットメタデータとして付与する key-value
      * @param modifier Compose の [Modifier]
+     * @param allowsImageAttachments 画像を付けて送れるようにするか。テナントで画像の添付が有効なときに true にします
      */
     @Composable
     public fun AsqioSupportScreen(
         context: Map<String, String>? = null,
         modifier: Modifier = Modifier,
+        allowsImageAttachments: Boolean = false,
     ) {
         val androidContext = LocalContext.current.applicationContext
         val deviceInfo = remember(androidContext, this) {
@@ -198,6 +200,7 @@ public object AsqioSupport {
             messageService = messageSvc,
             deviceInfo = deviceInfo,
             context = context,
+            allowsImageAttachments = allowsImageAttachments,
             modifier = modifier.fillMaxSize(),
         )
     }

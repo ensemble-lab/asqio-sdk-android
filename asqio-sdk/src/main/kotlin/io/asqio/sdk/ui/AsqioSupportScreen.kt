@@ -2,6 +2,7 @@ package io.asqio.sdk.ui
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
@@ -31,8 +32,14 @@ internal fun AsqioSupportInternalScreen(
     messageService: MessageService,
     deviceInfo: DeviceInfo,
     context: Map<String, String>?,
+    allowsImageAttachments: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    // 読み込んだ添付画像は、サポートの画面を閉じたら手放す
+    DisposableEffect(messageService) {
+        onDispose { messageService.attachmentLoader.clear() }
+    }
+
     var view by rememberSaveable(stateSaver = AsqioViewSaver) {
         mutableStateOf<AsqioView>(AsqioView.List)
     }
@@ -57,6 +64,7 @@ internal fun AsqioSupportInternalScreen(
             messageService = messageService,
             onMarkedAsRead = { ticketId -> listViewModel.markAsReadLocally(ticketId) },
             onBack = { view = AsqioView.List },
+            allowsImageAttachments = allowsImageAttachments,
             modifier = modifier.fillMaxSize(),
         )
 
@@ -69,6 +77,7 @@ internal fun AsqioSupportInternalScreen(
                 view = AsqioView.Detail(newTicket)
             },
             onBack = { view = AsqioView.List },
+            allowsImageAttachments = allowsImageAttachments,
             modifier = modifier.fillMaxSize(),
         )
     }
