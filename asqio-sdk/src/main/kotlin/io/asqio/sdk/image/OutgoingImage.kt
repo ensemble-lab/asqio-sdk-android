@@ -24,6 +24,9 @@ internal class OutgoingImage(val data: ByteArray, val thumbnail: ImageBitmap) {
         /** 1 枚の大きさの上限（サーバーの上限と同じ） */
         private const val MAX_BYTE_SIZE = 5 * 1024 * 1024
 
+        /** 長い辺の大きさ。文字が読めなくなるので、最後のものより小さくしてまでは送らない */
+        private val PIXEL_SIZES = intArrayOf(3_000, 1_500)
+
         private const val THUMBNAIL_PIXEL_SIZE = 240
 
         /** 選ばれた画像を読みます。画像として読めなければ null */
@@ -46,8 +49,8 @@ internal class OutgoingImage(val data: ByteArray, val thumbnail: ImageBitmap) {
 
         /** 上限に収まるまで、画質、大きさの順に落とす */
         private fun jpeg(source: ByteArray): ByteArray? {
-            for (maxPixelSize in intArrayOf(3_000, 1_500)) {
-                val bitmap = BitmapDecoder.decode(source, maxPixelSize) ?: return null
+            for (maxPixelSize in PIXEL_SIZES) {
+                val bitmap = BitmapDecoder.decode(source, maxPixelSize, minPixelSize = PIXEL_SIZES.last()) ?: return null
                 try {
                     for (quality in intArrayOf(90, 70, 50)) {
                         val output = ByteArrayOutputStream()

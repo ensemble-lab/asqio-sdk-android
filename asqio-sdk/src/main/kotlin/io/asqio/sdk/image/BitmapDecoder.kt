@@ -18,21 +18,18 @@ internal object BitmapDecoder {
     /** 一度に展開する画素数の上限（1 画素 4 バイトで 64 MB） */
     private const val MAX_DECODED_PIXELS = 16_000_000L
 
-    /** メモリが足りないときに、これより小さくしてまでは読まない */
-    private const val MIN_PIXEL_SIZE = 200
-
     /**
      * 長い辺が [maxPixelSize] に収まる大きさで画像を読みます（小さい画像は、そのままの大きさ）。
      *
      * 撮影の向きは画素に反映し、透過のある画像は白い背景に重ねます。
-     * メモリが足りなければ、大きさを半分にしてやり直します。
+     * メモリが足りなければ、[minPixelSize] を下回らない範囲で、大きさを半分にしてやり直します。
      * 重い処理なので、メインスレッドの外で呼んでください。
      *
-     * @return 画像として読めないデータなら null
+     * @return 画像として読めないデータか、メモリが足りなければ null
      */
-    fun decode(data: ByteArray, maxPixelSize: Int): Bitmap? {
+    fun decode(data: ByteArray, maxPixelSize: Int, minPixelSize: Int = 200): Bitmap? {
         var pixelSize = maxPixelSize
-        while (pixelSize >= MIN_PIXEL_SIZE) {
+        while (pixelSize >= minPixelSize) {
             try {
                 return decodeOnce(data, pixelSize)
             } catch (_: OutOfMemoryError) {
