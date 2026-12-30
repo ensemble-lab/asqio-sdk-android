@@ -1,7 +1,6 @@
 package io.asqio.sdk.service
 
 import io.asqio.sdk.image.AttachmentLoader
-import io.asqio.sdk.image.OutgoingImage
 import io.asqio.sdk.model.Message
 import io.asqio.sdk.model.PaginationMeta
 import io.asqio.sdk.network.ApiClient
@@ -17,7 +16,7 @@ public data class MessageListResult(
 /** メッセージ操作（メッセージ一覧／投稿） */
 public class MessageService internal constructor(
     private val client: ApiClient,
-    internal val attachmentLoader: AttachmentLoader = AttachmentLoader(),
+    internal val attachmentLoader: AttachmentLoader = AttachmentLoader(client.httpClient),
 ) {
     /**
      * チケット内のメッセージ一覧を取得します。
@@ -44,7 +43,7 @@ public class MessageService internal constructor(
     public suspend fun postMessage(ticketId: String, body: String): Message =
         postMessage(ticketId, body, images = emptyList())
 
-    internal suspend fun postMessage(ticketId: String, body: String, images: List<OutgoingImage>): Message {
+    internal suspend fun postMessage(ticketId: String, body: String, images: List<ByteArray>): Message {
         return client.request(
             ApiEndpoint.PostMessage(ticketId, body, images),
             Message.serializer(),

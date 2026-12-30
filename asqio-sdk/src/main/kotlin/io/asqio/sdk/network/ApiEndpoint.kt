@@ -1,6 +1,5 @@
 package io.asqio.sdk.network
 
-import io.asqio.sdk.image.OutgoingImage
 import io.asqio.sdk.model.DeviceInfo
 import io.asqio.sdk.model.TokenType
 import io.asqio.sdk.model.UserLocale
@@ -51,7 +50,7 @@ internal sealed class ApiEndpoint {
         val topicId: String?,
         val context: Map<String, String>?,
         val deviceInfo: DeviceInfo,
-        val images: List<OutgoingImage> = emptyList(),
+        val images: List<ByteArray> = emptyList(),
     ) : ApiEndpoint() {
         override val method = HttpMethod.POST
         override val path = "/api/v1/tickets"
@@ -94,7 +93,7 @@ internal sealed class ApiEndpoint {
     data class PostMessage(
         val ticketId: String,
         val messageBody: String,
-        val images: List<OutgoingImage> = emptyList(),
+        val images: List<ByteArray> = emptyList(),
     ) : ApiEndpoint() {
         override val method = HttpMethod.POST
         override val path = "/api/v1/tickets/$ticketId/messages"
@@ -186,9 +185,10 @@ internal sealed class ApiEndpoint {
 
 private val JPEG = "image/jpeg".toMediaType()
 
+/** @param images JPEG のデータ */
 private fun multipartBody(
     message: String,
-    images: List<OutgoingImage>,
+    images: List<ByteArray>,
     fields: Map<String, JsonElement> = emptyMap(),
 ): MultipartBody? {
     if (images.isEmpty()) return null
@@ -200,7 +200,7 @@ private fun multipartBody(
     }
     builder.addFormDataPart("message[body]", message)
     images.forEachIndexed { index, image ->
-        builder.addFormDataPart("message[attachments][]", "image-${index + 1}.jpg", image.data.toRequestBody(JPEG))
+        builder.addFormDataPart("message[attachments][]", "image-${index + 1}.jpg", image.toRequestBody(JPEG))
     }
     return builder.build()
 }

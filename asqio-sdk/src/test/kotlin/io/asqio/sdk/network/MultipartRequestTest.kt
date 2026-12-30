@@ -7,7 +7,6 @@ import io.asqio.sdk.support.apiClient
 import io.asqio.sdk.support.deviceInfo
 import io.asqio.sdk.support.jsonResponse
 import io.asqio.sdk.support.messageJson
-import io.asqio.sdk.support.outgoingImage
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -41,7 +40,7 @@ class MultipartRequestTest {
         server.enqueue(jsonResponse(messageJson("m1")))
 
         MessageService(server.apiClient())
-            .postMessage("t1", "こんにちは", listOf(outgoingImage("one"), outgoingImage("two")))
+            .postMessage("t1", "こんにちは", listOf("one".toByteArray(), "two".toByteArray()))
 
         val request = server.takeRequest()
         assertEquals("/api/v1/tickets/t1/messages", request.path)
@@ -62,7 +61,7 @@ class MultipartRequestTest {
         val context = mapOf("source" to "settings", "a[b] \"c\"" to "日本語")
 
         TicketService(server.apiClient())
-            .createTicket("本文", "件名", "topic-1", context, deviceInfo, listOf(outgoingImage("one")))
+            .createTicket("本文", "件名", "topic-1", context, deviceInfo, listOf("one".toByteArray()))
 
         val values = server.takeRequest().parts().associate { it.name to it.body }
         assertEquals("本文", values["message[body]"])

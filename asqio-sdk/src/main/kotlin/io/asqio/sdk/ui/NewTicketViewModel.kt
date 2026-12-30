@@ -4,11 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.asqio.sdk.error.AsqioError
+import io.asqio.sdk.image.ImageDraft
 import io.asqio.sdk.image.ImageDraftHolder
 import io.asqio.sdk.model.DeviceInfo
 import io.asqio.sdk.model.Ticket
 import io.asqio.sdk.model.Topic
 import io.asqio.sdk.service.TicketService
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,13 +25,14 @@ internal data class NewTicketUiState(
     val isSubmitting: Boolean = false,
     val error: AsqioError? = null,
 ) {
-    val canSubmit: Boolean get() = message.trim().isNotEmpty() && !isSubmitting
+    fun canSubmit(images: ImageDraft): Boolean = message.isNotBlank() && !isSubmitting && !images.isLoading
 }
 
 internal class NewTicketViewModel(
     private val ticketService: TicketService,
     private val deviceInfo: DeviceInfo,
     private val context: Map<String, String>?,
+    private val onCreated: (Ticket) -> Unit,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(NewTicketUiState())
@@ -68,44 +71,49 @@ internal class NewTicketViewModel(
         }
     }
 
-    /** チケットを作成。成功時は Ticket、失敗時は null を返す。 */
+    /**
+     * チケットを作成。成功時は Ticket、失敗時は null を返す。
+     *
+     * 送信中に画面を離れても、最後まで送ります。途中でやめると、サーバーには届いているのに
+     * 送り直せてしまい、同じ問い合わせが二重にできるためです。
+     */
     suspend fun submit(): Ticket? {
         val current = _state.value
-        val trimmedMessage = current.message.trim()
-        if (!current.canSubmit || imageDraft.state.value.isLoading) return null
+        val draft = imageDraft.state.value
+        if (!current.canSubmit(draft)) return null
 
         _state.update { it.copy(isSubmitting = true, error = null) }
-        return try {
-            val titleToSend = current.title.trim().ifEmpty { null }
-            val ticket = ticketService.createTicket(
-                message = trimmedMessage,
-                title = titleToSend,
-                topicId = current.selectedTopicId,
-                context = context,
-                deviceInfo = deviceInfo,
-                images = imageDraft.state.value.images,
-            )
-            // この ViewModel は次に新規作成の画面を開いたときも使われるので、送った内容を残さない
-            _state.update { NewTicketUiState(topics = it.topics) }
-            imageDraft.clear()
-            ticket
-        } catch (e: AsqioError) {
-            _state.update { it.copy(error = e) }
-            null
-        } finally {
-            // 送信中に画面を閉じて取りやめたときも、また送れるようにする
-            _state.update { it.copy(isSubmitting = false) }
-        }
+        return viewModelScope.async {
+            try {
+                val ticket = ticketService.createTicket(
+                    message = current.message.trim(),
+                    title = current.title.trim().ifEmpty { null },
+                    topicId = current.selectedTopicId,
+                    context = context,
+                    deviceInfo = deviceInfo,
+                    images = draft.images.map { it.data },
+                )
+                // この ViewModel は次に新規作成の画面を開いたときも使われるので、送った内容を残さない
+                _state.update { NewTicketUiState(topics = it.topics) }
+                imageDraft.clear()
+                onCreated(ticket)
+                ticket
+            } catch (e: AsqioError) {
+                _state.update { it.copy(error = e, isSubmitting = false) }
+                null
+            }
+        }.await()
     }
 
     class Factory(
         private val ticketService: TicketService,
         private val deviceInfo: DeviceInfo,
         private val context: Map<String, String>?,
+        private val onCreated: (Ticket) -> Unit,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return NewTicketViewModel(ticketService, deviceInfo, context) as T
+            return NewTicketViewModel(ticketService, deviceInfo, context, onCreated) as T
         }
     }
 }

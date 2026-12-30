@@ -9,8 +9,10 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -54,24 +56,20 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** メッセージに付いた画像の一覧 */
+/** メッセージに付いた画像の一覧。吹き出しの下に、2 枚ずつ並べる */
+@Suppress("UnusedReceiverParameter")
 @Composable
-internal fun AttachmentGrid(
+internal fun ColumnScope.AttachmentRows(
     attachments: List<Attachment>,
-    horizontalAlignment: Alignment.Horizontal,
     load: suspend (Attachment) -> ByteArray,
     onSelect: (Attachment) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        horizontalAlignment = horizontalAlignment,
-    ) {
-        attachments.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                row.forEach { AttachmentThumbnail(it, load, onSelect = { onSelect(it) }) }
-            }
+    attachments.chunked(2).forEach { row ->
+        Row(
+            modifier = Modifier.padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            row.forEach { AttachmentThumbnail(it, load, onSelect = { onSelect(it) }) }
         }
     }
 }
@@ -123,19 +121,6 @@ private fun AttachmentImage(
     var image by remember(attachment.id) { mutableStateOf<ImageBitmap?>(null) }
     var hasFailed by remember(attachment.id) { mutableStateOf(false) }
 
-    LaunchedEffect(attachment.id, hasFailed) {
-        if (image != null || hasFailed) return@LaunchedEffect
-        val decoded = try {
-            withContext(Dispatchers.Default) { BitmapDecoder.decode(load(attachment), maxPixelSize) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
-        image = decoded?.asImageBitmap()
-        hasFailed = decoded == null
-    }
-
     val loaded = image
     when {
         loaded != null -> content(loaded)
@@ -149,8 +134,24 @@ private fun AttachmentImage(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        else -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+        else -> {
+            LaunchedEffect(attachment.id) {
+                val decoded = try {
+                    withContext(Dispatchers.Default) { BitmapDecoder.decode(load(attachment), maxPixelSize) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                } catch (_: OutOfMemoryError) {
+                    // 組み込み先のアプリを落とさない
+                    null
+                }
+                image = decoded?.asImageBitmap()
+                hasFailed = decoded == null
+            }
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+            }
         }
     }
 }

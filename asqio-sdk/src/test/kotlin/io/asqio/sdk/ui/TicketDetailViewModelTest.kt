@@ -3,6 +3,7 @@ package io.asqio.sdk.ui
 import io.asqio.sdk.model.Ticket
 import io.asqio.sdk.service.MessageService
 import io.asqio.sdk.service.TicketService
+import io.asqio.sdk.support.TICKET_JSON
 import io.asqio.sdk.support.apiClient
 import io.asqio.sdk.support.attachmentJson
 import io.asqio.sdk.support.jsonResponse
@@ -53,7 +54,7 @@ class TicketDetailViewModelTest {
         var accepts = false
         server.respond { request ->
             when {
-                request.method == "GET" -> page(1, 1)
+                request.method == "GET" -> page()
                 request.path!!.endsWith("/read") -> MockResponse().setResponseCode(204)
                 accepts -> jsonResponse(messageJson("m1", attachmentJson("a1", server.url("/none").toString())))
                 else -> jsonResponse("""{"error":"Attachments are not enabled","code":"ATTACHMENTS_DISABLED"}""", 403)
@@ -66,45 +67,42 @@ class TicketDetailViewModelTest {
         viewModel.sendMessage()
         val failed = viewModel.state.first { it.error != null }
         assertEquals("現在、画像は送信できません。画像を外して送信してください", failed.error?.displayMessage)
-        assertEquals("本文 ", failed.draftText)
-        assertTrue(failed.canSend)
+        assertEquals("本文 ", viewModel.draftText.value)
+        assertTrue(failed.canSend(viewModel.draftText.value, viewModel.imageDraft.state.value))
         assertEquals(1, viewModel.imageDraft.state.value.images.size)
 
         accepts = true
         viewModel.sendMessage()
         val sent = viewModel.state.first { it.messages.isNotEmpty() && !it.isSending }
-        assertEquals("", sent.draftText)
+        assertEquals("", viewModel.draftText.value)
+        assertTrue(viewModel.imageDraft.state.value.isEmpty)
         assertNull(sent.error)
-        viewModel.imageDraft.state.first { it.isEmpty }
 
         // 送ったばかりの画像は、ダウンロードしない (/none は 404 ではなく、ここまで来たら上の 403 になる)
         assertEquals("one", viewModel.imageData(sent.messages.single().attachments.single()).decodeToString())
     }
 
     @Test
-    fun `refreshes expired URLs once for all images, up to the oldest loaded message`() = runTest {
+    fun `refreshes expired URLs once for all images`() = runTest {
         val refreshes = AtomicInteger()
-        var expired = false
-        // 画面を開いたあとに新しいメッセージが届き、読み込み済みの m1 が 2 ページ目にずれている
         server.respond { request ->
             val path = request.path!!
             when {
                 path.endsWith("/read") -> MockResponse().setResponseCode(204)
                 path.startsWith("/old") -> MockResponse().setResponseCode(403)
                 path.startsWith("/new") -> MockResponse().setBody(path)
-                !expired -> page(1, 1, message("m2", "old"), message("m1", "old"))
-                path.contains("page=1&") -> {
+                path.contains("/messages?") -> page(message("m2", "old"), message("m1", "old"))
+                else -> {
                     refreshes.incrementAndGet()
-                    page(1, 3, message("m3", "new"), message("m2", "new"))
+                    // 画面を開いたあとに、新しいメッセージ m3 が届いている
+                    val messages = listOf(message("m1", "new"), message("m2", "new"), message("m3", "new"))
+                    jsonResponse(TICKET_JSON.dropLast(1) + ""","messages":$messages}""")
                 }
-                path.contains("page=2&") -> page(2, 3, message("m1", "new"))
-                else -> error("Unexpected request: $path")
             }
         }
         val viewModel = loadedViewModel()
         val messages = viewModel.state.value.messages
         assertEquals(listOf("m1", "m2"), messages.map { it.id })
-        expired = true
 
         val images = messages.flatMap { it.attachments }.map { async(Dispatchers.IO) { viewModel.imageData(it) } }.awaitAll()
 
@@ -117,10 +115,10 @@ class TicketDetailViewModelTest {
     private fun message(id: String, age: String) =
         messageJson(id, attachmentJson("attachment-$id", server.url("/$age/$id").toString()))
 
-    private fun page(current: Int, total: Int, vararg messages: String) = jsonResponse(
+    private fun page(vararg messages: String) = jsonResponse(
         """
         {"messages":[${messages.joinToString(",")}],
-         "meta":{"current_page":$current,"total_pages":$total,"total_count":${messages.size},"per_page":50}}
+         "meta":{"current_page":1,"total_pages":1,"total_count":${messages.size},"per_page":50}}
         """.trimIndent(),
     )
 

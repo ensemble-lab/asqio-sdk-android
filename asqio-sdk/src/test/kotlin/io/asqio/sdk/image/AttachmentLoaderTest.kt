@@ -3,6 +3,7 @@ package io.asqio.sdk.image
 import io.asqio.sdk.model.Attachment
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.Instant
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -16,7 +17,7 @@ import java.io.IOException
 class AttachmentLoaderTest {
 
     private lateinit var server: MockWebServer
-    private val loader = AttachmentLoader()
+    private val loader = AttachmentLoader(OkHttpClient(), maxCachedByteSize = 50)
 
     @Before
     fun setUp() {
@@ -55,7 +56,7 @@ class AttachmentLoaderTest {
 
     @Test
     fun `drops the least recently used images when the cache is full`() = runTest {
-        val large = ByteArray(20 * 1024 * 1024)
+        val large = ByteArray(20)
         loader.store("a", large)
         loader.store("b", large)
         loader.load(attachment("a"))

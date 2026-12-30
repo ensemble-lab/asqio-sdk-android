@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -36,9 +35,9 @@ import io.asqio.sdk.model.Attachment
 import io.asqio.sdk.model.Ticket
 import io.asqio.sdk.service.MessageService
 import io.asqio.sdk.service.TicketService
-import io.asqio.sdk.ui.components.AttachmentGrid
+import io.asqio.sdk.ui.components.AttachmentRows
 import io.asqio.sdk.ui.components.AttachmentViewer
-import io.asqio.sdk.ui.components.ImageDraftErrorDialog
+import io.asqio.sdk.ui.components.ErrorDialog
 import io.asqio.sdk.ui.components.ImageDraftStrip
 import io.asqio.sdk.ui.components.MessageBubble
 import io.asqio.sdk.ui.components.MessageInputRow
@@ -115,16 +114,12 @@ internal fun TicketDetailScreen(
                             }
                         }
                         items(state.messages, key = { it.id }) { message ->
-                            MessageBubble(message = message) { alignment ->
-                                if (message.attachments.isNotEmpty()) {
-                                    AttachmentGrid(
-                                        attachments = message.attachments,
-                                        horizontalAlignment = alignment,
-                                        load = viewModel::imageData,
-                                        onSelect = { viewedAttachment = it },
-                                        modifier = Modifier.padding(top = 4.dp),
-                                    )
-                                }
+                            MessageBubble(message = message) {
+                                AttachmentRows(
+                                    attachments = message.attachments,
+                                    load = viewModel::imageData,
+                                    onSelect = { viewedAttachment = it },
+                                )
                             }
                         }
                     }
@@ -143,16 +138,7 @@ internal fun TicketDetailScreen(
         )
     }
 
-    state.error?.let { error ->
-        AlertDialog(
-            onDismissRequest = { viewModel.dismissError() },
-            confirmButton = {
-                TextButton(onClick = { viewModel.dismissError() }) { Text("OK") }
-            },
-            title = { Text("エラー") },
-            text = { Text(error.displayMessage) },
-        )
-    }
+    state.error?.let { ErrorDialog(it.displayMessage, viewModel::dismissError) }
 }
 
 /** 返信欄。 [allowsImageAttachments] が true なら、画像を付けるボタンと選んだ画像も出す */
@@ -162,18 +148,17 @@ private fun ReplyInput(
     state: TicketDetailUiState,
     allowsImageAttachments: Boolean,
 ) {
+    val text by viewModel.draftText.collectAsStateWithLifecycle()
     val draft by viewModel.imageDraft.state.collectAsStateWithLifecycle()
 
     Column(modifier = Modifier.padding(8.dp)) {
-        if (!draft.isEmpty) {
-            ImageDraftStrip(draft, viewModel.imageDraft, enabled = !state.isSending)
-        }
+        ImageDraftStrip(draft, viewModel.imageDraft, enabled = !state.isSending)
         MessageInputRow(
-            text = state.draftText,
+            text = text,
             onTextChange = viewModel::updateDraftText,
             onSend = viewModel::sendMessage,
             isSending = state.isSending,
-            canSend = state.canSend && !draft.isLoading,
+            canSend = state.canSend(text, draft),
             leading = {
                 if (allowsImageAttachments) {
                     val pickImages = rememberImagePicker(viewModel.imageDraft, draft.remainingCount)
@@ -189,5 +174,5 @@ private fun ReplyInput(
             },
         )
     }
-    ImageDraftErrorDialog(draft, viewModel.imageDraft)
+    draft.error?.let { ErrorDialog(it, viewModel.imageDraft::dismissError) }
 }

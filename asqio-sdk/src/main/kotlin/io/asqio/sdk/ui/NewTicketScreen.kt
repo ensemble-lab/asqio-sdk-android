@@ -14,7 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,7 +53,7 @@ import io.asqio.sdk.image.OutgoingImage
 import io.asqio.sdk.model.DeviceInfo
 import io.asqio.sdk.model.Ticket
 import io.asqio.sdk.service.TicketService
-import io.asqio.sdk.ui.components.ImageDraftErrorDialog
+import io.asqio.sdk.ui.components.ErrorDialog
 import io.asqio.sdk.ui.components.ImageDraftStrip
 import io.asqio.sdk.ui.components.rememberImagePicker
 import kotlinx.coroutines.launch
@@ -66,16 +65,17 @@ internal fun NewTicketScreen(
     deviceInfo: DeviceInfo,
     context: Map<String, String>?,
     onCreated: (Ticket) -> Unit,
+    onNavigateToTicket: (Ticket) -> Unit,
     onBack: () -> Unit,
     allowsImageAttachments: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: NewTicketViewModel = viewModel(
-        factory = NewTicketViewModel.Factory(ticketService, deviceInfo, context),
+        factory = NewTicketViewModel.Factory(ticketService, deviceInfo, context, onCreated),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
     val draft by viewModel.imageDraft.state.collectAsStateWithLifecycle()
-    val canSubmit = state.canSubmit && !draft.isLoading
+    val canSubmit = state.canSubmit(draft)
     val coroutineScope = rememberCoroutineScope()
 
     Scaffold(
@@ -93,7 +93,7 @@ internal fun NewTicketScreen(
                         onClick = {
                             coroutineScope.launch {
                                 val ticket = viewModel.submit()
-                                if (ticket != null) onCreated(ticket)
+                                if (ticket != null) onNavigateToTicket(ticket)
                             }
                         },
                         enabled = canSubmit,
@@ -151,7 +151,7 @@ internal fun NewTicketScreen(
                     onClick = {
                         coroutineScope.launch {
                             val ticket = viewModel.submit()
-                            if (ticket != null) onCreated(ticket)
+                            if (ticket != null) onNavigateToTicket(ticket)
                         }
                     },
                     enabled = canSubmit,
@@ -172,26 +172,15 @@ internal fun NewTicketScreen(
         }
     }
 
-    state.error?.let { error ->
-        AlertDialog(
-            onDismissRequest = { viewModel.dismissError() },
-            confirmButton = {
-                TextButton(onClick = { viewModel.dismissError() }) { Text("OK") }
-            },
-            title = { Text("エラー") },
-            text = { Text(error.displayMessage) },
-        )
-    }
-    ImageDraftErrorDialog(draft, viewModel.imageDraft)
+    state.error?.let { ErrorDialog(it.displayMessage, viewModel::dismissError) }
+    draft.error?.let { ErrorDialog(it, viewModel.imageDraft::dismissError) }
 }
 
 @Composable
 private fun ImageField(draft: ImageDraft, holder: ImageDraftHolder, enabled: Boolean) {
     val pickImages = rememberImagePicker(holder, draft.remainingCount)
     Column {
-        if (!draft.isEmpty) {
-            ImageDraftStrip(draft, holder, enabled)
-        }
+        ImageDraftStrip(draft, holder, enabled)
         TextButton(onClick = pickImages, enabled = enabled && draft.canAdd) {
             Icon(Icons.Outlined.Image, contentDescription = null)
             Text("画像を追加", modifier = Modifier.padding(start = 8.dp))

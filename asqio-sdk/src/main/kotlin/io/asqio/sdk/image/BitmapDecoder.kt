@@ -18,25 +18,39 @@ internal object BitmapDecoder {
     /** 一度に展開する画素数の上限（1 画素 4 バイトで 64 MB） */
     private const val MAX_DECODED_PIXELS = 16_000_000L
 
+    /** メモリが足りないときに、これより小さくしてまでは読まない */
+    private const val MIN_PIXEL_SIZE = 200
+
     /**
      * 長い辺が [maxPixelSize] に収まる大きさで画像を読みます（小さい画像は、そのままの大きさ）。
      *
      * 撮影の向きは画素に反映し、透過のある画像は白い背景に重ねます。
+     * メモリが足りなければ、大きさを半分にしてやり直します。
      * 重い処理なので、メインスレッドの外で呼んでください。
      *
      * @return 画像として読めないデータなら null
      */
-    fun decode(data: ByteArray, maxPixelSize: Int): Bitmap? = try {
+    fun decode(data: ByteArray, maxPixelSize: Int): Bitmap? {
+        var pixelSize = maxPixelSize
+        while (pixelSize >= MIN_PIXEL_SIZE) {
+            try {
+                return decodeOnce(data, pixelSize)
+            } catch (_: OutOfMemoryError) {
+                pixelSize /= 2
+            }
+        }
+        return null
+    }
+
+    private fun decodeOnce(data: ByteArray, maxPixelSize: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
 
         val options = BitmapFactory.Options().apply {
             inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, maxPixelSize)
         }
-        BitmapFactory.decodeByteArray(data, 0, data.size, options)?.let { redraw(it, orientation(data), maxPixelSize) }
-    } catch (_: OutOfMemoryError) {
-        // 読めない画像として扱い、組み込み先のアプリを落とさない
-        null
+        val source = BitmapFactory.decodeByteArray(data, 0, data.size, options) ?: return null
+        return redraw(source, orientation(data), maxPixelSize)
     }
 
     /** 仕上がりの大きさを下回らない範囲で、展開する画素を間引く。それでも大きすぎれば、さらに間引く */

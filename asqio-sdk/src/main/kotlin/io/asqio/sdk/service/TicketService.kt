@@ -1,6 +1,5 @@
 package io.asqio.sdk.service
 
-import io.asqio.sdk.image.OutgoingImage
 import io.asqio.sdk.model.DeviceInfo
 import io.asqio.sdk.model.PaginationMeta
 import io.asqio.sdk.model.Ticket
@@ -58,7 +57,7 @@ public class TicketService internal constructor(
         topicId: String?,
         context: Map<String, String>?,
         deviceInfo: DeviceInfo,
-        images: List<OutgoingImage>,
+        images: List<ByteArray>,
     ): Ticket {
         return client.request(
             ApiEndpoint.CreateTicket(

@@ -20,17 +20,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,9 +45,8 @@ import io.asqio.sdk.image.OutgoingImage
 @Composable
 internal fun rememberImagePicker(holder: ImageDraftHolder, remainingCount: Int): () -> Unit {
     val resolver = LocalContext.current.applicationContext.contentResolver
-    val add by rememberUpdatedState { uris: List<Uri> ->
-        holder.add(uris) { OutgoingImage.load(resolver, it) }
-    }
+    fun add(uris: List<Uri>) = holder.add(uris) { OutgoingImage.load(resolver, it) }
+
     // 複数を選ぶ画面は、上限を 1 枚にできない
     val multiple = rememberLauncherForActivityResult(
         remember(remainingCount) { PickMultipleVisualMedia(maxOf(remainingCount, 2)) },
@@ -72,6 +66,8 @@ internal fun ImageDraftStrip(
     holder: ImageDraftHolder,
     enabled: Boolean,
 ) {
+    if (draft.isEmpty) return
+
     Row(
         modifier = Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -92,18 +88,6 @@ internal fun ImageDraftStrip(
             }
         }
     }
-}
-
-/** 選んだ画像を足せなかったときの知らせ */
-@Composable
-internal fun ImageDraftErrorDialog(draft: ImageDraft, holder: ImageDraftHolder) {
-    val error = draft.error ?: return
-    AlertDialog(
-        onDismissRequest = holder::dismissError,
-        confirmButton = { TextButton(onClick = holder::dismissError) { Text("OK") } },
-        title = { Text("エラー") },
-        text = { Text(error) },
-    )
 }
 
 @Composable

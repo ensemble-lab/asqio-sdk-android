@@ -2,21 +2,28 @@ package io.asqio.sdk.image
 
 import io.asqio.sdk.model.Attachment
 import io.asqio.sdk.network.await
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
 
 /** 添付画像を読み込み、サポートの画面を開いているあいだ覚えておきます。端末のディスクには残しません */
-internal class AttachmentLoader(private val httpClient: OkHttpClient = OkHttpClient()) {
+internal class AttachmentLoader(
+    httpClient: OkHttpClient,
+    private val maxCachedByteSize: Long = minOf(50L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 8),
+) {
 
     /** URL の期限が切れている。メッセージを取り直すと、新しい URL を受け取れます */
     class UrlExpiredException : IOException("Attachment URL has expired")
 
+    // 大きな画像を一度に読み込んで、メモリを使いすぎないようにする
+    private val httpClient = httpClient.newBuilder()
+        .dispatcher(Dispatcher().apply { maxRequestsPerHost = 2 })
+        .build()
+
     // URL は取得のたびに変わるので、添付の id で覚える。使った順に並ぶ
     private val cache = LinkedHashMap<String, ByteArray>(16, 0.75f, true)
-    private var cachedByteSize = 0
+    private var cachedByteSize = 0L
 
     /** @throws UrlExpiredException URL の期限が切れているとき */
     suspend fun load(attachment: Attachment): ByteArray {
@@ -24,9 +31,9 @@ internal class AttachmentLoader(private val httpClient: OkHttpClient = OkHttpCli
 
         // URL に署名が含まれている。保存先は asqio のサーバーではないので、JWT は付けない
         val request = Request.Builder().url(attachment.url).build()
-        val data = httpClient.newCall(request).await().use { response ->
+        val data = httpClient.newCall(request).await { response ->
             when {
-                response.isSuccessful -> withContext(Dispatchers.IO) { response.body?.bytes() ?: ByteArray(0) }
+                response.isSuccessful -> response.body?.bytes() ?: ByteArray(0)
                 response.code == 403 -> throw UrlExpiredException()
                 else -> throw IOException("Failed to load attachment (${response.code})")
             }
@@ -41,7 +48,7 @@ internal class AttachmentLoader(private val httpClient: OkHttpClient = OkHttpCli
         cachedByteSize += data.size - (cache.put(id, data)?.size ?: 0)
 
         val oldest = cache.values.iterator()
-        while (cachedByteSize > MAX_CACHED_BYTE_SIZE && oldest.hasNext()) {
+        while (cachedByteSize > maxCachedByteSize && oldest.hasNext()) {
             cachedByteSize -= oldest.next().size
             oldest.remove()
         }
@@ -55,8 +62,4 @@ internal class AttachmentLoader(private val httpClient: OkHttpClient = OkHttpCli
 
     @Synchronized
     private fun cached(id: String): ByteArray? = cache[id]
-
-    private companion object {
-        const val MAX_CACHED_BYTE_SIZE = 50 * 1024 * 1024
-    }
 }

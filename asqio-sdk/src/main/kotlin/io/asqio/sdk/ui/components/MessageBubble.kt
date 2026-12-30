@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -36,7 +37,7 @@ public fun MessageBubble(
 internal fun MessageBubble(
     message: Message,
     modifier: Modifier = Modifier,
-    attachments: @Composable (Alignment.Horizontal) -> Unit,
+    attachments: @Composable ColumnScope.() -> Unit,
 ) {
     val isUser = message.senderType == SenderType.USER
     val backgroundColor = if (isUser) {
@@ -73,7 +74,7 @@ internal fun MessageBubble(
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            attachments(horizontalAlignment)
+            attachments()
             Text(
                 text = formatTime(message.createdAt),
                 style = MaterialTheme.typography.labelSmall,

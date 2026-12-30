@@ -72,10 +72,8 @@ internal fun AsqioSupportInternalScreen(
             ticketService = ticketService,
             deviceInfo = deviceInfo,
             context = context,
-            onCreated = { newTicket ->
-                listViewModel.prependTicket(newTicket)
-                view = AsqioView.Detail(newTicket)
-            },
+            onCreated = { listViewModel.prependTicket(it) },
+            onNavigateToTicket = { view = AsqioView.Detail(it) },
             onBack = { view = AsqioView.List },
             allowsImageAttachments = allowsImageAttachments,
             modifier = modifier.fillMaxSize(),

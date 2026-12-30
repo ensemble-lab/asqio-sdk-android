@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import io.asqio.sdk.error.AsqioError
 import io.asqio.sdk.image.AttachmentLoader
+import io.asqio.sdk.image.ImageDraft
 import io.asqio.sdk.image.ImageDraftHolder
 import io.asqio.sdk.model.Attachment
 import io.asqio.sdk.model.Message
@@ -22,14 +23,13 @@ import kotlinx.coroutines.sync.withLock
 internal data class TicketDetailUiState(
     val ticket: Ticket,
     val messages: List<Message> = emptyList(),
-    val draftText: String = "",
     val isLoading: Boolean = false,
     val isLoadingMore: Boolean = false,
     val isSending: Boolean = false,
     val hasMore: Boolean = false,
     val error: AsqioError? = null,
 ) {
-    val canSend: Boolean get() = draftText.isNotBlank() && !isSending
+    fun canSend(text: String, images: ImageDraft): Boolean = text.isNotBlank() && !isSending && !images.isLoading
 }
 
 internal class TicketDetailViewModel(
@@ -46,6 +46,10 @@ internal class TicketDetailViewModel(
         )
     )
     val state: StateFlow<TicketDetailUiState> = _state.asStateFlow()
+
+    // 1 文字ごとに変わるので、メッセージの一覧まで描き直さないように [state] と分ける
+    private val _draftText = MutableStateFlow("")
+    val draftText: StateFlow<String> = _draftText.asStateFlow()
 
     val imageDraft = ImageDraftHolder(viewModelScope)
 
@@ -102,28 +106,28 @@ internal class TicketDetailViewModel(
     }
 
     fun updateDraftText(value: String) {
-        _state.update { it.copy(draftText = value) }
+        _draftText.value = value
     }
 
     /** 書いた文と選んだ画像を送ります。送れるまで消さず、失敗したらそのまま送り直せるようにします */
     fun sendMessage() {
-        val current = _state.value
-        if (!current.canSend || imageDraft.state.value.isLoading) return
-        val images = imageDraft.state.value.images
+        val text = _draftText.value
+        val draft = imageDraft.state.value
+        if (!_state.value.canSend(text, draft)) return
+        val images = draft.images.map { it.data }
         _state.update { it.copy(isSending = true, error = null) }
         viewModelScope.launch {
             try {
-                val message = messageService.postMessage(ticket.id, current.draftText.trim(), images)
+                val message = messageService.postMessage(ticket.id, text.trim(), images)
                 // 送ったばかりの画像を、ダウンロードし直さない
                 if (message.attachments.size == images.size) {
                     message.attachments.zip(images) { attachment, image ->
-                        attachmentLoader.store(attachment.id, image.data)
+                        attachmentLoader.store(attachment.id, image)
                     }
                 }
-                _state.update {
-                    it.copy(messages = it.messages + message, draftText = "", isSending = false)
-                }
+                _draftText.value = ""
                 imageDraft.clear()
+                _state.update { it.copy(messages = it.messages + message, isSending = false) }
             } catch (e: AsqioError) {
                 _state.update { it.copy(error = e, isSending = false) }
             }
@@ -151,21 +155,16 @@ internal class TicketDetailViewModel(
 
     /** 読み込み済みのメッセージの添付を、新しい URL のものに置き換えます */
     private suspend fun refreshAttachments() {
-        // あとから届いたメッセージの分だけページがずれるので、いちばん古いメッセージが出てくるまで取り直す
-        val oldestId = _state.value.messages.firstOrNull()?.id
-        var page = 1
-        do {
-            val result = try {
-                messageService.listMessages(ticket.id, page, perPage)
-            } catch (_: AsqioError) {
-                return
-            }
-            val refreshed = result.messages.associate { it.id to it.attachments }
-            _state.update { state ->
-                state.copy(messages = state.messages.map { it.copy(attachments = refreshed[it.id] ?: it.attachments) })
-            }
-            page += 1
-        } while (page <= result.meta.totalPages && oldestId !in refreshed)
+        val messages = try {
+            // メッセージの一覧と違って、ページに分かれていない
+            ticketService.getTicket(ticket.id).messages.orEmpty()
+        } catch (_: AsqioError) {
+            return
+        }
+        val refreshed = messages.associate { it.id to it.attachments }
+        _state.update { state ->
+            state.copy(messages = state.messages.map { it.copy(attachments = refreshed[it.id] ?: it.attachments) })
+        }
     }
 
     fun dismissError() {
