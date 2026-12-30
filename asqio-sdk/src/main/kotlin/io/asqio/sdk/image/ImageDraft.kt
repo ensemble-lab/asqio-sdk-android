@@ -58,6 +58,10 @@ internal class ImageDraftHolder(private val scope: CoroutineScope) {
         _state.update { it.copy(images = it.images - image) }
     }
 
+    fun showError(message: String) {
+        _state.update { it.copy(error = message) }
+    }
+
     fun dismissError() {
         _state.update { it.copy(error = null) }
     }

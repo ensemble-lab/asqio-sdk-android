@@ -10,9 +10,11 @@ import io.asqio.sdk.model.DeviceInfo
 import io.asqio.sdk.model.Ticket
 import io.asqio.sdk.model.Topic
 import io.asqio.sdk.service.TicketService
-import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -37,6 +39,10 @@ internal class NewTicketViewModel(
 
     private val _state = MutableStateFlow(NewTicketUiState())
     val state: StateFlow<NewTicketUiState> = _state.asStateFlow()
+
+    /** 作成できたことの知らせ。そのときに新規作成の画面が開いていなければ、捨てる */
+    private val _created = MutableSharedFlow<Ticket>(extraBufferCapacity = 1)
+    val created: SharedFlow<Ticket> = _created.asSharedFlow()
 
     val imageDraft = ImageDraftHolder(viewModelScope)
 
@@ -72,18 +78,18 @@ internal class NewTicketViewModel(
     }
 
     /**
-     * チケットを作成。成功時は Ticket、失敗時は null を返す。
+     * チケットを作成します。できたら [created] で知らせます。
      *
      * 送信中に画面を離れても、最後まで送ります。途中でやめると、サーバーには届いているのに
      * 送り直せてしまい、同じ問い合わせが二重にできるためです。
      */
-    suspend fun submit(): Ticket? {
+    fun submit() {
         val current = _state.value
         val draft = imageDraft.state.value
-        if (!current.canSubmit(draft)) return null
+        if (!current.canSubmit(draft)) return
 
         _state.update { it.copy(isSubmitting = true, error = null) }
-        return viewModelScope.async {
+        viewModelScope.launch {
             try {
                 val ticket = ticketService.createTicket(
                     message = current.message.trim(),
@@ -97,12 +103,11 @@ internal class NewTicketViewModel(
                 _state.update { NewTicketUiState(topics = it.topics) }
                 imageDraft.clear()
                 onCreated(ticket)
-                ticket
+                _created.tryEmit(ticket)
             } catch (e: AsqioError) {
                 _state.update { it.copy(error = e, isSubmitting = false) }
-                null
             }
-        }.await()
+        }
     }
 
     class Factory(

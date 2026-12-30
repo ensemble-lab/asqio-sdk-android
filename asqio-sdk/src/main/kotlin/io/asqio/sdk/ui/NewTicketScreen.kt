@@ -28,10 +28,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,7 +57,6 @@ import io.asqio.sdk.service.TicketService
 import io.asqio.sdk.ui.components.ErrorDialog
 import io.asqio.sdk.ui.components.ImageDraftStrip
 import io.asqio.sdk.ui.components.rememberImagePicker
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,7 +76,11 @@ internal fun NewTicketScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val draft by viewModel.imageDraft.state.collectAsStateWithLifecycle()
     val canSubmit = state.canSubmit(draft)
-    val coroutineScope = rememberCoroutineScope()
+    val navigateToTicket by rememberUpdatedState(onNavigateToTicket)
+
+    LaunchedEffect(viewModel) {
+        viewModel.created.collect { navigateToTicket(it) }
+    }
 
     Scaffold(
         modifier = modifier,
@@ -90,12 +94,7 @@ internal fun NewTicketScreen(
                 },
                 actions = {
                     TextButton(
-                        onClick = {
-                            coroutineScope.launch {
-                                val ticket = viewModel.submit()
-                                if (ticket != null) onNavigateToTicket(ticket)
-                            }
-                        },
+                        onClick = viewModel::submit,
                         enabled = canSubmit,
                     ) {
                         Text("送信")
@@ -148,12 +147,7 @@ internal fun NewTicketScreen(
                 }
 
                 Button(
-                    onClick = {
-                        coroutineScope.launch {
-                            val ticket = viewModel.submit()
-                            if (ticket != null) onNavigateToTicket(ticket)
-                        }
-                    },
+                    onClick = viewModel::submit,
                     enabled = canSubmit,
                     modifier = Modifier.fillMaxWidth(),
                 ) {

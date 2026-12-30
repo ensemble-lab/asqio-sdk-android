@@ -1,5 +1,6 @@
 package io.asqio.sdk.ui.components
 
+import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -55,7 +56,11 @@ internal fun rememberImagePicker(holder: ImageDraftHolder, remainingCount: Int):
 
     return {
         val request = PickVisualMediaRequest(PickVisualMedia.ImageOnly)
-        if (remainingCount > 1) multiple.launch(request) else single.launch(request)
+        try {
+            if (remainingCount > 1) multiple.launch(request) else single.launch(request)
+        } catch (_: ActivityNotFoundException) {
+            holder.showError("写真を選ぶ画面を開けませんでした")
+        }
     }
 }
 

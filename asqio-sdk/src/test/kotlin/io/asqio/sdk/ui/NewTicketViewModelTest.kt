@@ -9,15 +9,14 @@ import io.asqio.sdk.support.outgoingImage
 import io.asqio.sdk.support.respond
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -53,40 +52,40 @@ class NewTicketViewModelTest {
     @Test
     fun `starts empty again after a ticket is created`() = runBlocking {
         fillIn { jsonResponse(TICKET_JSON, code = 201) }
+        val screen = async(Dispatchers.Unconfined) { viewModel.created.first() }
 
-        assertEquals("t1", viewModel.submit()?.id)
+        viewModel.submit()
+
+        assertEquals("t1", withTimeout(10_000) { screen.await() }.id)
         assertEquals(listOf("t1"), created)
-
         assertEquals(NewTicketUiState(topics = viewModel.state.value.topics), viewModel.state.value)
         assertEquals(1, viewModel.state.value.topics.size)
         assertTrue(viewModel.imageDraft.state.value.isEmpty)
     }
 
     @Test
-    fun `finishes sending after leaving the screen`() = runBlocking {
+    fun `tells the screen reopened while sending, but not one opened later`() = runBlocking {
         val canRespond = CountDownLatch(1)
         fillIn {
             canRespond.await(10, TimeUnit.SECONDS)
             jsonResponse(TICKET_JSON, code = 201)
         }
-
-        val screen = launch(Dispatchers.Default) { viewModel.submit() }
-        withTimeout(10_000) { viewModel.state.first { it.isSubmitting } }
-        screen.cancelAndJoin()
+        viewModel.submit()
         assertTrue(viewModel.state.value.isSubmitting)
-        canRespond.countDown()
 
-        withTimeout(10_000) { viewModel.state.first { !it.isSubmitting } }
-        assertEquals("", viewModel.state.value.message)
-        withTimeout(10_000) { while (created.isEmpty()) delay(10) }
-        assertEquals(listOf("t1"), created)
+        val reopened = async(Dispatchers.Unconfined) { viewModel.created.first() }
+        canRespond.countDown()
+        assertEquals("t1", withTimeout(10_000) { reopened.await() }.id)
+
+        assertNull(withTimeoutOrNull(100) { viewModel.created.first() })
     }
 
     @Test
     fun `keeps the text and images when sending fails`() = runBlocking {
         fillIn { MockResponse().setResponseCode(503) }
 
-        assertNull(viewModel.submit())
+        viewModel.submit()
+        withTimeout(10_000) { viewModel.state.first { it.error != null } }
 
         assertTrue(viewModel.state.value.canSubmit(viewModel.imageDraft.state.value))
         assertEquals("本文", viewModel.state.value.message)

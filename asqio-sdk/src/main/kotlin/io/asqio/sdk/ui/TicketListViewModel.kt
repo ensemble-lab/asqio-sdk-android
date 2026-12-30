@@ -77,7 +77,8 @@ internal class TicketListViewModel(
     }
 
     fun prependTicket(ticket: Ticket) {
-        _state.update { it.copy(tickets = listOf(ticket) + it.tickets) }
+        // 送信中に一覧を読み直していると、作成したチケットがもう載っていることがある
+        _state.update { state -> state.copy(tickets = listOf(ticket) + state.tickets.filter { it.id != ticket.id }) }
     }
 
     fun markAsReadLocally(ticketId: String) {
