@@ -46,7 +46,7 @@ dependencyResolutionManagement {
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("com.github.ensemble-lab:asqio-sdk-android:v0.1.1")
+    implementation("com.github.ensemble-lab:asqio-sdk-android:v0.2.0")
 }
 ```
 
