@@ -3,10 +3,14 @@ package io.asqio.sdk.network
 import io.asqio.sdk.model.DeviceInfo
 import io.asqio.sdk.model.TokenType
 import io.asqio.sdk.model.UserLocale
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.putJsonObject
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
 
 internal enum class HttpMethod { GET, POST, PUT, DELETE }
 
@@ -16,6 +20,9 @@ internal sealed class ApiEndpoint {
     abstract val path: String
     open val query: List<Pair<String, String>> = emptyList()
     open val body: JsonObject? = null
+
+    /** 画像を付けるときのリクエストボディ。 null なら [body] を JSON で送る */
+    open val multipartBody: MultipartBody? = null
 
     // --- Topics ---
 
@@ -43,6 +50,7 @@ internal sealed class ApiEndpoint {
         val topicId: String?,
         val context: Map<String, String>?,
         val deviceInfo: DeviceInfo,
+        val images: List<ByteArray> = emptyList(),
     ) : ApiEndpoint() {
         override val method = HttpMethod.POST
         override val path = "/api/v1/tickets"
@@ -57,6 +65,7 @@ internal sealed class ApiEndpoint {
             }
             deviceInfo.toMap().forEach { (k, v) -> put(k, JsonPrimitive(v)) }
         }
+        override val multipartBody = multipartBody(message, images, fields = body - "message")
     }
 
     data class MarkAsRead(val ticketId: String) : ApiEndpoint() {
@@ -81,7 +90,11 @@ internal sealed class ApiEndpoint {
         override val query = listOf("page" to page.toString(), "per_page" to perPage.toString())
     }
 
-    data class PostMessage(val ticketId: String, val messageBody: String) : ApiEndpoint() {
+    data class PostMessage(
+        val ticketId: String,
+        val messageBody: String,
+        val images: List<ByteArray> = emptyList(),
+    ) : ApiEndpoint() {
         override val method = HttpMethod.POST
         override val path = "/api/v1/tickets/$ticketId/messages"
         override val body: JsonObject = buildJsonObject {
@@ -89,6 +102,7 @@ internal sealed class ApiEndpoint {
                 put("body", JsonPrimitive(messageBody))
             }
         }
+        override val multipartBody = multipartBody(messageBody, images)
     }
 
     // --- User (identify) ---
@@ -167,4 +181,26 @@ internal sealed class ApiEndpoint {
         override val method = HttpMethod.DELETE
         override val path = "/api/v1/devices/$id"
     }
+}
+
+private val JPEG = "image/jpeg".toMediaType()
+
+/** @param images JPEG のデータ */
+private fun multipartBody(
+    message: String,
+    images: List<ByteArray>,
+    fields: Map<String, JsonElement> = emptyMap(),
+): MultipartBody? {
+    if (images.isEmpty()) return null
+
+    val builder = MultipartBody.Builder().setType(MultipartBody.FORM)
+    fields.forEach { (name, value) ->
+        // context[キー] の形だと、キーに [ や " があるときに違う名前で届くので、オブジェクトは JSON のまま送る
+        builder.addFormDataPart(name, if (value is JsonPrimitive) value.content else value.toString())
+    }
+    builder.addFormDataPart("message[body]", message)
+    images.forEachIndexed { index, image ->
+        builder.addFormDataPart("message[attachments][]", "image-${index + 1}.jpg", image.toRequestBody(JPEG))
+    }
+    return builder.build()
 }

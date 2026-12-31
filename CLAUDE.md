@@ -76,6 +76,7 @@ Models (kotlinx.serialization, @Serializable)
 | `asqio-sdk/src/main/kotlin/io/asqio/sdk/service/*.kt` | ビジネスロジック層 |
 | `asqio-sdk/src/main/kotlin/io/asqio/sdk/ui/AsqioSupportScreen.kt` | UI ビュー切替（List/Detail/New） |
 | `asqio-sdk/src/main/kotlin/io/asqio/sdk/ui/*Screen.kt` | 各画面の Compose 実装 |
+| `asqio-sdk/src/main/kotlin/io/asqio/sdk/image/*.kt` | 添付画像の選択・変換・取得 |
 | `asqio-sdk/src/main/kotlin/io/asqio/sdk/error/AsqioError.kt` | エラー sealed class |
 
 ## Conventions
@@ -93,8 +94,11 @@ Models (kotlinx.serialization, @Serializable)
 バックエンドの API 仕様は `asqio-backend` リポジトリの `contracts/openapi/openapi.yaml` を参照。
 エラーコードは `asqio-backend/contracts/schema/error-codes.json` を参照。
 
-## 添付ファイル機能のスコープ
+## 画像の添付
 
-OpenAPI 仕様には現時点で添付エンドポイントが定義されていないため、Android SDK では
-未対応としています。iOS SDK は multipart 経由で対応済みのため、契約が追従したら
-フェーズ 2 で `MessageAttachmentUpload` 等を導入する想定です。
+- 送るボタンは `AsqioSupportScreen(allowsImageAttachments = true)` のときだけ出す（既定は `false`）。受け取った画像は、この設定に関係なく表示する
+- 選んだ画像は `OutgoingImage` で JPEG に作り直す。向きを画素に反映し、長い辺 3,000 px・5 MB 以内に縮める。作り直すので、位置情報などの撮影情報は残らない
+- 選択中の画像と返信の文は ViewModel に置き、送信が成功するまで消さない
+- 添付の URL は期限付き。`AttachmentLoader` は JWT を付けずに取得し、URL ではなく添付の `id` で覚える。403 のときは `TicketDetailViewModel` がメッセージを取り直して 1 回だけやり直す
+- `context` は、JSON で送るときはオブジェクト、multipart で送るときは JSON の文字列 1 つにする
+- 画像の変換（`BitmapDecoder` / `OutgoingImage`）は Android の API を使うので、ユニットテストの対象外。変えたときは実機か emulator で、向き・透過・HEIC・大きな写真・壊れたファイルを確かめる

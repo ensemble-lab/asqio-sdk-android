@@ -21,7 +21,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
@@ -29,6 +28,7 @@ import kotlin.coroutines.resumeWithException
  *
  * Authorization (JWT) と X-Tenant-Key ヘッダーを毎リクエストで付与し、
  * JSON ボディは kotlinx.serialization でエンコード／デコードします。
+ * 画像を付けるときだけ multipart/form-data で送ります。
  */
 internal class ApiClient(
     private val configuration: AsqioConfiguration,
@@ -39,46 +39,36 @@ internal class ApiClient(
     private val tenantKey: String get() = configuration.tenantKey
     private val baseUrl: String get() = configuration.baseUrl.trimEnd('/')
 
-    private val client: OkHttpClient = httpClient ?: OkHttpClient.Builder()
+    val httpClient: OkHttpClient = httpClient ?: OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
+        // 既定の 10 秒では、遅い回線で画像を送りきれない
+        .writeTimeout(60, TimeUnit.SECONDS)
         .build()
 
     suspend fun <T> request(
         endpoint: ApiEndpoint,
         deserializer: DeserializationStrategy<T>,
-    ): T {
-        val response = execute(endpoint)
-        response.use { r ->
-            val bodyString = r.body?.string().orEmpty()
-            if (r.isSuccessful) {
-                return try {
-                    json.decodeFromString(deserializer, bodyString)
-                } catch (e: SerializationException) {
-                    throw AsqioError.DecodingError(e)
-                } catch (e: IllegalArgumentException) {
-                    throw AsqioError.DecodingError(e)
-                }
-            } else {
-                throw parseError(bodyString, r.code)
-            }
+    ): T = execute(endpoint) { bodyString ->
+        try {
+            json.decodeFromString(deserializer, bodyString)
+        } catch (e: SerializationException) {
+            throw AsqioError.DecodingError(e)
+        } catch (e: IllegalArgumentException) {
+            throw AsqioError.DecodingError(e)
         }
     }
 
-    suspend fun requestVoid(endpoint: ApiEndpoint) {
-        val response = execute(endpoint)
-        response.use { r ->
-            if (!r.isSuccessful) {
-                val bodyString = r.body?.string().orEmpty()
-                throw parseError(bodyString, r.code)
-            }
-        }
-    }
+    suspend fun requestVoid(endpoint: ApiEndpoint) = execute(endpoint) {}
 
-    private suspend fun execute(endpoint: ApiEndpoint): Response {
+    private suspend fun <T> execute(endpoint: ApiEndpoint, decode: (bodyString: String) -> T): T {
         val request = buildRequest(endpoint)
         return try {
-            client.newCall(request).await()
+            httpClient.newCall(request).await { response ->
+                val bodyString = response.body?.string().orEmpty()
+                if (!response.isSuccessful) throw parseError(bodyString, response.code)
+                decode(bodyString)
+            }
         } catch (e: AsqioError) {
             throw e
         } catch (e: IOException) {
@@ -102,7 +92,7 @@ internal class ApiClient(
             .header("X-Tenant-Key", tenantKey)
             .header("Accept", "application/json")
 
-        val requestBody: RequestBody? = endpoint.body?.let {
+        val requestBody: RequestBody? = endpoint.multipartBody ?: endpoint.body?.let {
             json.encodeToString(JsonObject.serializer(), it).toJsonBody()
         }
 
@@ -143,11 +133,16 @@ internal class ApiClient(
     }
 }
 
-/** OkHttp Call を coroutine に橋渡し */
-private suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
+/**
+ * OkHttp Call を coroutine に橋渡し
+ *
+ * 本文が長いと、読むときにも通信が起きる。呼び出し元がメインスレッドでもよいように、
+ * また、取りやめたときに途中で止まるように、[read] まで OkHttp のスレッドで済ませます。
+ */
+internal suspend fun <T> Call.await(read: (Response) -> T): T = suspendCancellableCoroutine { cont ->
     enqueue(object : Callback {
         override fun onResponse(call: Call, response: Response) {
-            cont.resume(response)
+            cont.resumeWith(runCatching { response.use(read) })
         }
 
         override fun onFailure(call: Call, e: IOException) {

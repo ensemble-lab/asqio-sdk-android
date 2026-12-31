@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,11 +23,21 @@ import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
-/** ユーザーまたは運営者のメッセージを表示するチャット風バブル */
+/** ユーザーまたは運営者のメッセージを表示するチャット風バブル（本文だけ。添付された画像は表示しない） */
 @Composable
 public fun MessageBubble(
     message: Message,
     modifier: Modifier = Modifier,
+) {
+    MessageBubble(message, modifier) {}
+}
+
+/** @param attachments 本文の下に出す、添付された画像 */
+@Composable
+internal fun MessageBubble(
+    message: Message,
+    modifier: Modifier = Modifier,
+    attachments: @Composable ColumnScope.() -> Unit,
 ) {
     val isUser = message.senderType == SenderType.USER
     val backgroundColor = if (isUser) {
@@ -40,6 +51,7 @@ public fun MessageBubble(
         MaterialTheme.colorScheme.onSurfaceVariant
     }
     val horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
+    val horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
 
     Row(
         modifier = modifier
@@ -48,7 +60,7 @@ public fun MessageBubble(
         horizontalArrangement = horizontalArrangement,
     ) {
         Column(
-            horizontalAlignment = if (isUser) Alignment.End else Alignment.Start,
+            horizontalAlignment = horizontalAlignment,
             modifier = Modifier.widthIn(max = 280.dp),
         ) {
             Box(
@@ -62,6 +74,7 @@ public fun MessageBubble(
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
+            attachments()
             Text(
                 text = formatTime(message.createdAt),
                 style = MaterialTheme.typography.labelSmall,

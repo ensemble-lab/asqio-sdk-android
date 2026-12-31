@@ -49,6 +49,15 @@ public class TicketService internal constructor(
         topicId: String? = null,
         context: Map<String, String>? = null,
         deviceInfo: DeviceInfo,
+    ): Ticket = createTicket(message, title, topicId, context, deviceInfo, images = emptyList())
+
+    internal suspend fun createTicket(
+        message: String,
+        title: String?,
+        topicId: String?,
+        context: Map<String, String>?,
+        deviceInfo: DeviceInfo,
+        images: List<ByteArray>,
     ): Ticket {
         return client.request(
             ApiEndpoint.CreateTicket(
@@ -57,6 +66,7 @@ public class TicketService internal constructor(
                 topicId = topicId,
                 context = context,
                 deviceInfo = deviceInfo,
+                images = images,
             ),
             Ticket.serializer(),
         )

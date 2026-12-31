@@ -13,12 +13,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -27,10 +28,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,10 +48,15 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.asqio.sdk.image.ImageDraft
+import io.asqio.sdk.image.ImageDraftHolder
+import io.asqio.sdk.image.OutgoingImage
 import io.asqio.sdk.model.DeviceInfo
 import io.asqio.sdk.model.Ticket
 import io.asqio.sdk.service.TicketService
-import kotlinx.coroutines.launch
+import io.asqio.sdk.ui.components.ErrorDialog
+import io.asqio.sdk.ui.components.ImageDraftStrip
+import io.asqio.sdk.ui.components.rememberImagePicker
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,14 +65,22 @@ internal fun NewTicketScreen(
     deviceInfo: DeviceInfo,
     context: Map<String, String>?,
     onCreated: (Ticket) -> Unit,
+    onNavigateToTicket: (Ticket) -> Unit,
     onBack: () -> Unit,
+    allowsImageAttachments: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val viewModel: NewTicketViewModel = viewModel(
-        factory = NewTicketViewModel.Factory(ticketService, deviceInfo, context),
+        factory = NewTicketViewModel.Factory(ticketService, deviceInfo, context, onCreated),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val coroutineScope = rememberCoroutineScope()
+    val draft by viewModel.imageDraft.state.collectAsStateWithLifecycle()
+    val canSubmit = state.canSubmit(draft)
+    val navigateToTicket by rememberUpdatedState(onNavigateToTicket)
+
+    LaunchedEffect(viewModel) {
+        viewModel.created.collect { navigateToTicket(it) }
+    }
 
     Scaffold(
         modifier = modifier,
@@ -79,13 +94,8 @@ internal fun NewTicketScreen(
                 },
                 actions = {
                     TextButton(
-                        onClick = {
-                            coroutineScope.launch {
-                                val ticket = viewModel.submit()
-                                if (ticket != null) onCreated(ticket)
-                            }
-                        },
-                        enabled = state.canSubmit,
+                        onClick = viewModel::submit,
+                        enabled = canSubmit,
                     ) {
                         Text("送信")
                     }
@@ -132,14 +142,13 @@ internal fun NewTicketScreen(
                     enabled = !state.isSubmitting,
                 )
 
+                if (allowsImageAttachments) {
+                    ImageField(draft, viewModel.imageDraft, enabled = !state.isSubmitting)
+                }
+
                 Button(
-                    onClick = {
-                        coroutineScope.launch {
-                            val ticket = viewModel.submit()
-                            if (ticket != null) onCreated(ticket)
-                        }
-                    },
-                    enabled = state.canSubmit,
+                    onClick = viewModel::submit,
+                    enabled = canSubmit,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(if (state.isSubmitting) "送信中..." else "送信")
@@ -157,14 +166,23 @@ internal fun NewTicketScreen(
         }
     }
 
-    state.error?.let { error ->
-        AlertDialog(
-            onDismissRequest = { viewModel.dismissError() },
-            confirmButton = {
-                TextButton(onClick = { viewModel.dismissError() }) { Text("OK") }
-            },
-            title = { Text("エラー") },
-            text = { Text(error.message ?: "予期しないエラーが発生しました") },
+    state.error?.let { ErrorDialog(it.displayMessage, viewModel::dismissError) }
+    draft.error?.let { ErrorDialog(it, viewModel.imageDraft::dismissError) }
+}
+
+@Composable
+private fun ImageField(draft: ImageDraft, holder: ImageDraftHolder, enabled: Boolean) {
+    val pickImages = rememberImagePicker(holder, draft.remainingCount)
+    Column {
+        ImageDraftStrip(draft, holder, enabled)
+        TextButton(onClick = pickImages, enabled = enabled && draft.canAdd) {
+            Icon(Icons.Outlined.Image, contentDescription = null)
+            Text("画像を追加", modifier = Modifier.padding(start = 8.dp))
+        }
+        Text(
+            text = "スクリーンショットなどを ${OutgoingImage.MAX_COUNT} 枚まで送れます",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

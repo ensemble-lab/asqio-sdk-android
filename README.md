@@ -16,10 +16,12 @@
 - Kotlin 2.0+
 - Jetpack Compose（UI を使う場合）
 - 利用側ビルド: JDK 17
+- Android 7.x (API 24・25) でも動かすアプリは、[core library desugaring](https://developer.android.com/studio/write/java8-support#library-desugaring) の有効化が必要（日時の処理に `java.time` を使うため）
 
 ## 主な機能
 
 - スレッド一覧・詳細・新規作成の Compose UI
+- 画像（スクリーンショットなど）の添付と表示
 - HTTP クライアント (`AsqioClient` 相当のサービス群)
 - 未読チケット数の取得（バッジ表示用）
 - FCM トークンによる Push 通知用デバイス登録
@@ -89,6 +91,19 @@ fun SupportRoute() {
     )
 }
 ```
+
+#### 画像の添付
+
+`allowsImageAttachments` を `true` にすると、新規作成の画面と返信欄に、画像を付けるボタンが出ます（v0.2.0 以降。既定は `false`）。
+
+```kotlin
+AsqioSupport.AsqioSupportScreen(allowsImageAttachments = true)
+```
+
+- asqio の管理画面で、テナントの画像の添付も有効にしてください。無効のまま画像を送るとエラーになります。
+- 1 通に 4 枚まで付けられます。長い辺が 3,000 px を超える画像は縮め、JPEG に変換して送ります。位置情報などの撮影情報と、元のファイル名は送りません。
+- 写真を選ぶ画面は OS のものを使うので、写真へのアクセスの許可（`AndroidManifest.xml` の記述）は要りません。
+- 運営者が返信に付けた画像は、この設定に関係なく表示します。
 
 ### 3. Push 通知用のデバイス登録
 
@@ -185,13 +200,6 @@ JDK 17 と Android SDK が必要です。
 - [`asqio-backend`](https://github.com/aspick/asqio-backend) — Rails 製の Support API + 管理画面
 - [`asqio-sdk-ios`](https://github.com/aspick/asqio-sdk-ios) — iOS SDK (Swift Package)
 - [`asqio-sdk-web`](https://github.com/ensemble-lab/asqio-sdk-web) — Web SDK (npm package)
-
-## 添付ファイル機能について（現状）
-
-OpenAPI 契約 (`asqio-backend/contracts/openapi/openapi.yaml`) には添付ファイル系の
-エンドポイントが現時点で定義されていないため、本 Android SDK では添付機能を未実装
-としています。iOS SDK はすでに multipart で添付に対応しており、バックエンドも
-おそらく受け付けるため、契約の更新後にフェーズ 2 で追加予定です。
 
 ## コントリビュート
 
